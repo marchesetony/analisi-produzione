@@ -151,6 +151,13 @@ async function loadPage(nome) {
   return html;
 }
 
+// Avviso grande quando l'app mostra i dati di esempio (nessun file caricato).
+const DEMO = '<style>#avDemo{display:none;margin:0 0 14px;padding:14px 18px;border-radius:12px;background:#e13430;color:#fff;font:600 17px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;box-shadow:0 4px 14px rgba(225,52,48,.25)}#avDemo b{font-size:20px;letter-spacing:.5px}#avDemo span{font-weight:400}</style>'
+  + '<script>document.addEventListener("DOMContentLoaded",function(){var d=document.createElement("div");d.id="avDemo";'
+  + 'd.innerHTML="<b>⚠️ DATI DI ESEMPIO</b> · <span>i numeri che vedi sono finti. Carica i tuoi file da <b style=\\"font-size:inherit\\">3 · Tabelle → Aggiungi tabulati e statini</b>.</span>";'
+  + 'var h=document.querySelector("header")||document.body.firstElementChild;h.parentNode.insertBefore(d,h.nextSibling);'
+  + 'setInterval(function(){var m=document.getElementById("modeBadge");d.style.display=m&&/esempio/i.test(m.textContent)?"block":"none"},700)})<\/script>';
+
 async function openApp(nome) {
   card('<div class="spinner"></div><p class="muted" style="text-align:center;margin:0">Apertura in corso…</p>');
   let html;
@@ -162,7 +169,7 @@ async function openApp(nome) {
   const pre = '<script>(function(){var P=' + JSON.stringify(P) + ';var o=indexedDB.open.bind(indexedDB);indexedDB.open=function(n,v){return v===undefined?o(P+n):o(P+n,v)};'
     + 'var S=Storage.prototype,g=S.getItem,s=S.setItem,r=S.removeItem;'
     + 'S.getItem=function(k){return g.call(this,this===localStorage?P+k:k)};S.setItem=function(k,v){return s.call(this,this===localStorage?P+k:k,v)};S.removeItem=function(k){return r.call(this,this===localStorage?P+k:k)};})()<\/script>';
-  html = html.replace(/<head[^>]*>/i, m => m + pre);
+  html = html.replace(/<head[^>]*>/i, m => m + pre + DEMO);
   shown = nome;
   const R = ROLE[nome];
   $('fav').href = R.icon;
