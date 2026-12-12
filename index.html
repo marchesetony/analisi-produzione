@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Analisi Produzione</title>
+<link id="fav" rel="icon" href="img/logo.png">
+<style>
+  :root { --blu:#1f4e9c; --rosso:#e13430; --cyan:#0097a7; --bordo:#d9dee7; --muted:#667085; }
+  * { box-sizing:border-box; }
+  html, body { margin:0; height:100%; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color:#1d2433; background:#f4f6fa; }
+  button, input, select { font:inherit; }
+  button { cursor:pointer; border:1px solid var(--bordo); background:#fff; border-radius:8px; padding:8px 14px; }
+  button.primary { background:var(--blu); border-color:var(--blu); color:#fff; font-weight:600; }
+  button.danger { color:var(--rosso); }
+  button:disabled { opacity:.6; cursor:default; }
+  input, select { border:1px solid var(--bordo); border-radius:8px; padding:9px 11px; width:100%; background:#fff; }
+  .muted { color:var(--muted); } .small { font-size:13px; }
+  .center { min-height:100%; display:flex; align-items:center; justify-content:center; padding:24px; }
+  .card { background:#fff; border:1px solid var(--bordo); border-radius:14px; padding:28px; width:100%; max-width:380px; box-shadow:0 6px 24px rgba(16,24,40,.06); }
+  .card img { width:150px; display:block; margin:0 auto 10px; }
+  .card h1 { font-size:20px; text-align:center; margin:4px 0 18px; }
+  .card label { display:block; font-size:13px; color:var(--muted); margin:12px 0 4px; }
+  .card button.primary { width:100%; margin-top:18px; padding:10px; }
+  .msg { min-height:20px; margin-top:12px; font-size:14px; color:var(--rosso); text-align:center; }
+  .msg.ok { color:#1a7f37; }
+  #bar { display:none; height:34px; align-items:center; gap:14px; padding:0 12px; background:#fff; border-bottom:1px solid var(--bordo); font-size:13px; }
+  #bar .tag { color:#fff; border-radius:6px; padding:2px 8px; font-weight:700; letter-spacing:.3px; }
+  #bar a { color:var(--blu); cursor:pointer; text-decoration:none; } #bar a:hover { text-decoration:underline; }
+  #bar .sp { flex:1; }
+  #app { display:none; width:100%; height:calc(100% - 34px); border:0; }
+  .ov { position:fixed; inset:0; background:rgba(16,24,40,.45); display:flex; align-items:flex-start; justify-content:center; padding:40px 16px; overflow:auto; z-index:10; }
+  .panel { background:#fff; border-radius:14px; padding:22px; width:100%; max-width:980px; }
+  .panel h2 { margin:0 0 4px; font-size:19px; }
+  .grid { display:grid; grid-template-columns: 2fr 1.4fr 1fr 1.2fr auto; gap:8px; align-items:end; margin:14px 0 6px; }
+  .grid label { font-size:12px; color:var(--muted); display:block; margin-bottom:3px; }
+  table { width:100%; border-collapse:collapse; margin-top:14px; font-size:14px; }
+  th, td { text-align:left; padding:8px 6px; border-bottom:1px solid #eef0f4; vertical-align:middle; }
+  th { font-size:12px; color:var(--muted); font-weight:600; }
+  td select { width:auto; padding:5px 8px; }
+  td button { padding:5px 9px; font-size:13px; margin:2px 2px 2px 0; }
+  .pill { border-radius:6px; padding:2px 8px; font-size:12px; font-weight:700; color:#fff; }
+  .off { opacity:.5; }
+  .note { background:#f0f5ff; border:1px solid #cfdcf5; border-radius:8px; padding:10px 12px; margin-top:10px; font-size:14px; }
+  .spinner { width:28px; height:28px; border:3px solid #dfe4ee; border-top-color:var(--blu); border-radius:50%; animation:g 1s linear infinite; margin:0 auto 12px; }
+  @keyframes g { to { transform:rotate(360deg); } }
+  @media (max-width:760px){ .grid{ grid-template-columns:1fr; } }
+</style>
+</head>
+<body>
+<div id="bar">
+  <span class="tag" id="barTag"></span>
+  <span class="muted" id="barUser"></span>
+  <span class="sp"></span>
+  <a id="barSwitch" style="display:none"></a>
+  <a id="barUsers" style="display:none">Gestione utenti</a>
+  <a id="barPw">Cambia password</a>
+  <a id="barOut">Esci</a>
+</div>
+<iframe id="app" title="Analisi Produzione"></iframe>
+<div id="screen" class="center"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script>
+<script>
+const SUPABASE_URL = 'https://vydwfimlnbhzqbtheyrm.supabase.co';
+const SUPABASE_KEY = 'sb_publishable_dOPAI_l3sg9KmzAYaA1FaQ_rw9VvkK-';
+const ROLE = { master: { label: 'MASTER', color: '#1f4e9c', icon: 'img/icona-aziendale.png' },
+               agenti: { label: 'AGENTI', color: '#0097a7', icon: 'img/icona-agenti.png' } };
+// Version master online = amministratore del riscontro integrato (stesso hash della versione locale).
+const ADMIN_HASH = '13a17282d18cde2b2627c1ee3362ddb8529cb20ee6b7eba8c48c4a4c8709c0fa';
+
+const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: true, autoRefreshToken: true } });
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+let me = null, prof = null, shown = null;
+
+function card(html) { $('app').style.display = 'none'; $('bar').style.display = 'none'; $('screen').style.display = 'flex';
+  $('screen').innerHTML = `<div class="card"><img src="img/logo.png" alt="Bpower"><h1>Analisi Produzione</h1>${html}</div>`; }
+function msg(t, ok) { const m = $('msg'); if (m) { m.textContent = t || ''; m.className = 'msg' + (ok ? ' ok' : ''); } }
+
+async function fn(body) {
+  const { data: { session } } = await sb.auth.getSession();
+  const r = await fetch(SUPABASE_URL + '/functions/v1/utenti', { method: 'POST',
+    headers: { 'Content-Type': 'application/json', apikey: SUPABASE_KEY, Authorization: 'Bearer ' + session?.access_token },
+    body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || j.error) throw new Error(j.error || 'Errore ' + r.status);
+  return j;
+}
+
+function showLogin(note) {
+  card(`<label>Email</label><input id="em" type="email" autocomplete="username">
+    <label>Password</label><input id="pw" type="password" autocomplete="current-password">
+    <button class="primary" id="go">Entra</button><div id="msg" class="msg"></div>
+    <p class="muted small" style="text-align:center;margin:14px 0 0">Accesso riservato agli utenti abilitati.<br>Per l'accesso o una nuova password rivolgiti all'amministratore.</p>`);
+  if (note) msg(note);
+  const go = async () => {
+    $('go').disabled = true; msg('');
+    const { error } = await sb.auth.signInWithPassword({ email: $('em').value.trim(), password: $('pw').value });
+    $('go').disabled = false;
+    if (error) return msg(/invalid/i.test(error.message) ? 'Email o password non corretti.' : /banned/i.test(error.message) ? 'Accesso disattivato dall\'amministratore.' : error.message);
+    start();
+  };
+  $('go').onclick = go; $('pw').onkeydown = e => { if (e.key === 'Enter') go(); };
+  $('em').focus();
+}
+
+function showChangePw(first) {
+  card(`<p style="margin:0 0 6px">${first ? '<b>Primo accesso:</b> scegli una password personale per continuare.' : 'Scegli la nuova password.'}</p>
+    <p class="muted small" style="margin:0">Almeno 8 caratteri.</p>
+    <label>Nuova password</label><input id="p1" type="password" autocomplete="new-password">
+    <label>Ripeti la nuova password</label><input id="p2" type="password" autocomplete="new-password">
+    <button class="primary" id="go">Salva password</button>
+    ${first ? '' : '<button id="back" style="width:100%;margin-top:8px">Annulla</button>'}
+    <div id="msg" class="msg"></div>`);
+  $('p1').focus();
+  if (!first) $('back').onclick = () => openApp(shown);
+  $('go').onclick = async () => {
+    const a = $('p1').value, b = $('p2').value;
+    if (a.length < 8) return msg('La password deve avere almeno 8 caratteri.');
+    if (a !== b) return msg('Le due password non coincidono.');
+    $('go').disabled = true;
+    try { await fn({ azione: 'cambia_password', password: a });
+      await sb.auth.signInWithPassword({ email: me.email, password: a });
+      prof.cambio_password = false; msg('Password salvata.', true); setTimeout(() => openApp(shown || prof.ruolo), 600);
+    } catch (e) { msg(e.message); $('go').disabled = false; }
+  };
+}
+
+// ---- app pages: published encrypted on GitHub Pages; the key comes from Supabase only for enabled users ----
+const cacheDb = () => new Promise((res, rej) => { const r = indexedDB.open('av-online', 1);
+  r.onupgradeneeded = () => r.result.createObjectStore('pagine'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+async function cacheGet(k) { try { const db = await cacheDb(); return await new Promise(r => { const q = db.transaction('pagine').objectStore('pagine').get(k); q.onsuccess = () => r(q.result); q.onerror = () => r(null); }); } catch { return null; } }
+async function cachePut(k, v) { try { const db = await cacheDb(); db.transaction('pagine', 'readwrite').objectStore('pagine').put(v, k); } catch {} }
+
+async function loadPage(nome) {
+  const { data: k, error: e1 } = await sb.from('app_chiavi').select('chiave,versione').eq('nome', nome).maybeSingle();
+  if (e1 || !k) throw new Error('Versione non disponibile per questo utente.');
+  const c = await cacheGet(nome);
+  if (c && c.versione === k.versione) return c.html;
+  const r = await fetch('app/' + nome + '.bin?v=' + encodeURIComponent(k.versione), { cache: 'no-cache' });
+  if (!r.ok) throw new Error('File non trovato (' + r.status + ').');
+  const buf = new Uint8Array(await r.arrayBuffer());
+  const key = await crypto.subtle.importKey('raw', Uint8Array.from(atob(k.chiave), ch => ch.charCodeAt(0)), 'AES-GCM', false, ['decrypt']);
+  let gz;
+  try { gz = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: buf.slice(0, 12) }, key, buf.slice(12)); }
+  catch { throw new Error('Il file pubblicato non corrisponde alla versione attesa: ricarica la pagina tra qualche minuto.'); }
+  const html = await new Response(new Blob([gz]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
+  cachePut(nome, { versione: k.versione, html });
+  return html;
+}
+
+async function openApp(nome) {
+  card('<div class="spinner"></div><p class="muted" style="text-align:center;margin:0">Apertura in corso…</p>');
+  let html;
+  try { html = await loadPage(nome); } catch (e) { return card(`<div class="msg">${esc(e.message)}</div><button class="primary" onclick="start()">Riprova</button><button style="width:100%;margin-top:8px" onclick="logout()">Esci</button>`); }
+  if (nome === 'master') localStorage.setItem('av.auth', JSON.stringify({ role: 'admin', h: ADMIN_HASH }));
+  else if ((JSON.parse(localStorage.getItem('av.auth') || 'null') || {}).role === 'admin') localStorage.removeItem('av.auth');
+  shown = nome;
+  const R = ROLE[nome];
+  $('fav').href = R.icon;
+  $('barTag').textContent = 'Versione ' + R.label; $('barTag').style.background = R.color;
+  $('barUser').textContent = (prof.nome ? prof.nome + ' · ' : '') + me.email;
+  const isM = prof.ruolo === 'master';
+  $('barUsers').style.display = isM ? '' : 'none';
+  $('barSwitch').style.display = isM ? '' : 'none';
+  $('barSwitch').textContent = nome === 'master' ? 'Vedi versione agenti' : 'Torna alla versione master';
+  const url = URL.createObjectURL(new Blob([html], { type: 'text/html' }));
+  const f = $('app'); const old = f.src; f.src = url; if (old.startsWith('blob:')) URL.revokeObjectURL(old);
+  $('screen').style.display = 'none'; $('bar').style.display = 'flex'; f.style.display = 'block';
+  document.title = 'Analisi Produzione · ' + R.label;
+}
+
+async function logout() { await sb.auth.signOut(); localStorage.removeItem('av.auth'); me = prof = shown = null; $('app').src = 'about:blank'; showLogin(); }
+
+async function start() {
+  const { data: { session } } = await sb.auth.getSession();
+  if (!session) return showLogin();
+  me = session.user;
+  const { data, error } = await sb.from('utenti').select('*').eq('id', me.id).maybeSingle();
+  if (error) return card(`<div class="msg">${esc(error.message)}</div><button class="primary" onclick="start()">Riprova</button>`);
+  if (!data || !data.attivo) { await sb.auth.signOut(); return showLogin('Questa email non è abilitata. Rivolgiti all\'amministratore.'); }
+  prof = data;
+  sb.rpc('segna_accesso');
+  if (prof.cambio_password) return showChangePw(true);
+  openApp(prof.ruolo);
+}
+
+// ---- pannello master: gestione utenti ----
+const genPw = () => { const c = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789'; const a = crypto.getRandomValues(new Uint32Array(10)); return Array.from(a, x => c[x % c.length]).join(''); };
+const fmt = d => d ? new Date(d).toLocaleString('it-IT', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—';
+
+async function openUsers(note) {
+  let ov = $('ov'); if (!ov) { ov = document.createElement('div'); ov.id = 'ov'; ov.className = 'ov'; document.body.appendChild(ov); ov.onclick = e => { if (e.target === ov) ov.remove(); }; }
+  ov.innerHTML = `<div class="panel"><div style="display:flex;align-items:center"><h2 style="flex:1">Gestione utenti</h2><button id="uClose">Chiudi</button></div>
+    <p class="muted small" style="margin:0">Abilita un'email, scegli la versione e una password iniziale da comunicare. Al primo accesso l'utente deve cambiarla.</p>
+    <div class="grid">
+      <div><label>Email</label><input id="uEm" type="email"></div>
+      <div><label>Nome</label><input id="uNo"></div>
+      <div><label>Versione</label><select id="uRu"><option value="agenti">Agenti</option><option value="master">Master</option></select></div>
+      <div><label>Password iniziale</label><input id="uPw" value="${genPw()}"></div>
+      <div><button class="primary" id="uAdd">Abilita</button></div>
+    </div>
+    <div id="uNote">${note || ''}</div>
+    <div id="uList"><div class="spinner" style="margin-top:20px"></div></div></div>`;
+  $('uClose').onclick = () => ov.remove();
+  $('uAdd').onclick = async () => {
+    const email = $('uEm').value.trim(), password = $('uPw').value.trim(), ruolo = $('uRu').value, nome = $('uNo').value.trim();
+    $('uAdd').disabled = true;
+    try { await fn({ azione: 'crea', email, password, ruolo, nome });
+      openUsers(`<div class="note">✔ <b>${esc(email)}</b> abilitata alla versione <b>${ruolo === 'master' ? 'Master' : 'Agenti'}</b>.<br>Comunica link e password iniziale: <b>${esc(password)}</b> <span class="muted">(al primo accesso dovrà cambiarla)</span></div>`);
+    } catch (e) { $('uNote').innerHTML = `<div class="msg" style="text-align:left">${esc(e.message)}</div>`; $('uAdd').disabled = false; }
+  };
+  try {
+    const { utenti } = await fn({ azione: 'elenco' });
+    const nM = utenti.filter(u => u.ruolo === 'master').length, nA = utenti.length - nM;
+    $('uList').innerHTML = `<p class="small muted" style="margin:14px 0 0">${utenti.length} utenti · ${nM} master · ${nA} agenti</p>
+      <table><thead><tr><th>Email</th><th>Nome</th><th>Versione</th><th>Stato</th><th>Ultimo accesso</th><th></th></tr></thead><tbody>
+      ${utenti.map(u => `<tr data-id="${u.id}" class="${u.attivo ? '' : 'off'}">
+        <td>${esc(u.email)}</td><td>${esc(u.nome || '')}</td>
+        <td><select data-a="ruolo"><option value="agenti"${u.ruolo === 'agenti' ? ' selected' : ''}>Agenti</option><option value="master"${u.ruolo === 'master' ? ' selected' : ''}>Master</option></select></td>
+        <td>${u.attivo ? (u.cambio_password ? '<span class="muted">In attesa del primo accesso</span>' : 'Attivo') : 'Disattivato'}</td>
+        <td class="small">${fmt(u.ultimo_accesso)}</td>
+        <td style="white-space:nowrap">${u.id === me.id ? '<span class="muted small">(tu)</span>' : `<button data-a="pw">Nuova password</button><button data-a="on">${u.attivo ? 'Disattiva' : 'Riattiva'}</button><button data-a="del" class="danger">Elimina</button>`}</td></tr>`).join('')}
+      </tbody></table>`;
+    const row = el => utenti.find(u => u.id === el.closest('tr').dataset.id);
+    $('uList').onchange = async e => { if (e.target.dataset.a !== 'ruolo') return; const u = row(e.target);
+      try { await fn({ azione: 'modifica', id: u.id, ruolo: e.target.value, nome: u.nome }); openUsers(`<div class="note">✔ ${esc(u.email)} ora usa la versione <b>${e.target.value === 'master' ? 'Master' : 'Agenti'}</b>.</div>`); }
+      catch (x) { alertNote(x.message); } };
+    $('uList').onclick = async e => { const a = e.target.dataset.a; if (!a || a === 'ruolo') return; const u = row(e.target);
+      try {
+        if (a === 'pw') { const p = genPw(); await fn({ azione: 'password', id: u.id, password: p });
+          openUsers(`<div class="note">✔ Nuova password per <b>${esc(u.email)}</b>: <b>${p}</b> <span class="muted">(al prossimo accesso dovrà cambiarla)</span></div>`); }
+        if (a === 'on') { await fn({ azione: 'attiva', id: u.id, attivo: !u.attivo }); openUsers(`<div class="note">✔ ${esc(u.email)} ${u.attivo ? 'disattivata: non può più entrare' : 'riattivata'}.</div>`); }
+        if (a === 'del') { if (e.target.textContent !== 'Conferma') { e.target.textContent = 'Conferma'; return; }
+          await fn({ azione: 'elimina', id: u.id }); openUsers(`<div class="note">✔ ${esc(u.email)} eliminata.</div>`); }
+      } catch (x) { alertNote(x.message); } };
+  } catch (e) { $('uList').innerHTML = `<div class="msg">${esc(e.message)}</div>`; }
+}
+const alertNote = t => { $('uNote').innerHTML = `<div class="msg" style="text-align:left">${esc(t)}</div>`; };
+
+$('barOut').onclick = logout;
+$('barPw').onclick = () => showChangePw(false);
+$('barUsers').onclick = () => openUsers();
+$('barSwitch').onclick = () => openApp(shown === 'master' ? 'agenti' : 'master');
+sb.auth.onAuthStateChange(ev => { if (ev === 'SIGNED_OUT' && me) { me = prof = null; showLogin(); } });
+start();
+</script>
+</body>
+</html>
