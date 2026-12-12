@@ -152,7 +152,7 @@ async function decryptFile(url, k) {
   catch { throw new Error('Il file pubblicato non corrisponde alla versione attesa: ricarica la pagina tra qualche minuto.'); }
   return new Response(new Blob([gz]).stream().pipeThrough(new DecompressionStream('gzip'))).blob();
 }
-const GUIDE_V = '20261212b';
+const GUIDE_V = '20261212c';
 async function openGuide() {
   let ov = document.createElement('div'); ov.className = 'ov'; ov.style.padding = '16px'; document.body.appendChild(ov);
   ov.innerHTML = '<div class="panel" style="max-width:1100px;height:calc(100vh - 32px);display:flex;flex-direction:column"><div style="display:flex;align-items:center;gap:10px;margin-bottom:10px"><h2 style="flex:1">Istruzioni · versione ' + ROLE[shown].label + '</h2><a id="gDl" class="small" style="display:none">Scarica PDF</a><button id="gClose">Chiudi</button></div><div id="gBody" style="flex:1"><div class="spinner" style="margin-top:40px"></div></div></div>';
@@ -174,6 +174,13 @@ async function loadPage(nome) {
   return html;
 }
 
+const SHARED = ['ac.merge'];
+window.addEventListener('message', async e => {
+  if (e.origin !== location.origin) return;
+  const v = e.data && e.data.avSet; if (!v || !prof || !prof.top || !SHARED.includes(v[0])) return;
+  const { error } = await sb.from('impostazioni').upsert({ chiave: v[0], valore: JSON.parse(v[1]), aggiornato: new Date().toISOString() });
+  if (error) console.warn('Impostazione non salvata:', error.message);
+});
 // Avviso grande quando l'app mostra i dati di esempio (nessun file caricato).
 const DEMO = '<style>#avDemo{display:none;margin:0 0 14px;padding:14px 18px;border-radius:12px;background:#e13430;color:#fff;font:600 17px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;box-shadow:0 4px 14px rgba(225,52,48,.25)}#avDemo b{font-size:20px;letter-spacing:.5px}#avDemo span{font-weight:400}</style>'
   + '<script>document.addEventListener("DOMContentLoaded",function(){var d=document.createElement("div");d.id="avDemo";'
@@ -189,10 +196,13 @@ async function openApp(nome) {
   const P = 'u:' + me.id + ':';
   if (nome === 'master') localStorage.setItem(P + 'av.auth', JSON.stringify({ role: 'admin', h: ADMIN_HASH }));
   else localStorage.removeItem(P + 'av.auth');
-  const pre = '<script>(function(){var P=' + JSON.stringify(P) + ';var o=indexedDB.open.bind(indexedDB);indexedDB.open=function(n,v){return v===undefined?o(P+n):o(P+n,v)};'
+  // Impostazioni comuni decise dal master principale (top): valgono per tutti.
+  try { const { data: imp } = await sb.from('impostazioni').select('chiave,valore');
+    (imp || []).forEach(r => { if (SHARED.includes(r.chiave)) localStorage.setItem(P + r.chiave, JSON.stringify(r.valore)); }); } catch {}
+  const pre = '<script>(function(){var SHARED=' + JSON.stringify(prof.top ? SHARED : []) + ';var P=' + JSON.stringify(P) + ';var o=indexedDB.open.bind(indexedDB);indexedDB.open=function(n,v){return v===undefined?o(P+n):o(P+n,v)};'
     + 'var S=Storage.prototype,g=S.getItem,s=S.setItem,r=S.removeItem;'
-    + 'S.getItem=function(k){return g.call(this,this===localStorage?P+k:k)};S.setItem=function(k,v){return s.call(this,this===localStorage?P+k:k,v)};S.removeItem=function(k){return r.call(this,this===localStorage?P+k:k)};})()<\/script>';
-  html = html.replace(/<head[^>]*>/i, m => m + pre + DEMO)
+    + 'S.getItem=function(k){return g.call(this,this===localStorage?P+k:k)};S.setItem=function(k,v){if(this===localStorage&&SHARED.indexOf(k)>=0){try{parent.postMessage({avSet:[k,v]},location.origin==="null"?"*":location.origin)}catch(e){}}return s.call(this,this===localStorage?P+k:k,v)};S.removeItem=function(k){return r.call(this,this===localStorage?P+k:k)};})()<\/script>';
+  html = html.replace(/<head[^>]*>/i, m => m + pre + DEMO + (prof.top ? '' : '<style>#mapPanel{display:none!important}</style>'))
     .replace('Non vengono inviati in rete.', 'Non vengono inviati in rete: su un altro computer vanno caricati di nuovo.');
   shown = nome;
   const R = ROLE[nome];
@@ -235,7 +245,7 @@ async function openUsers(note) {
     <div class="grid">
       <div><label>Email</label><input id="uEm" type="email"></div>
       <div><label>Nome</label><input id="uNo"></div>
-      <div><label>Versione</label><select id="uRu"><option value="agenti">Agenti</option><option value="master">Master</option></select></div>
+      <div><label>Versione</label><select id="uRu"><option value="agenti">Agenti</option>${prof.top ? '<option value="master">Master</option>' : ''}</select></div>
       <div><label>Password iniziale</label><input id="uPw" value="${genPw()}"></div>
       <div><button class="primary" id="uAdd">Abilita</button></div>
     </div>
@@ -256,10 +266,10 @@ async function openUsers(note) {
       <table><thead><tr><th>Email</th><th>Nome</th><th>Versione</th><th>Stato</th><th>Ultimo accesso</th><th></th></tr></thead><tbody>
       ${utenti.map(u => `<tr data-id="${u.id}" class="${u.attivo ? '' : 'off'}">
         <td>${esc(u.email)}</td><td>${esc(u.nome || '')}</td>
-        <td><select data-a="ruolo"><option value="agenti"${u.ruolo === 'agenti' ? ' selected' : ''}>Agenti</option><option value="master"${u.ruolo === 'master' ? ' selected' : ''}>Master</option></select></td>
+        <td>${u.top ? '<b>Master principale</b>' : (prof.top && u.id !== me.id) ? `<select data-a="ruolo"><option value="agenti"${u.ruolo === 'agenti' ? ' selected' : ''}>Agenti</option><option value="master"${u.ruolo === 'master' ? ' selected' : ''}>Master</option></select>` : (u.ruolo === 'master' ? 'Master' : 'Agenti')}</td>
         <td>${u.attivo ? (u.cambio_password ? '<span class="muted">In attesa del primo accesso</span>' : 'Attivo') : 'Disattivato'}</td>
         <td class="small">${fmt(u.ultimo_accesso)}</td>
-        <td style="white-space:nowrap">${u.id === me.id ? '<span class="muted small">(tu)</span>' : `<button data-a="pw">Nuova password</button><button data-a="on">${u.attivo ? 'Disattiva' : 'Riattiva'}</button><button data-a="del" class="danger">Elimina</button>`}</td></tr>`).join('')}
+        <td style="white-space:nowrap">${u.id === me.id ? '<span class="muted small">(tu)</span>' : (!prof.top && (u.top || u.ruolo === 'master')) ? '' : `<button data-a="pw">Nuova password</button><button data-a="on">${u.attivo ? 'Disattiva' : 'Riattiva'}</button><button data-a="del" class="danger">Elimina</button>`}</td></tr>`).join('')}
       </tbody></table>`;
     const row = el => utenti.find(u => u.id === el.closest('tr').dataset.id);
     $('uList').onchange = async e => { if (e.target.dataset.a !== 'ruolo') return; const u = row(e.target);
