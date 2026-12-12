@@ -155,8 +155,14 @@ async function openApp(nome) {
   card('<div class="spinner"></div><p class="muted" style="text-align:center;margin:0">Apertura in corso…</p>');
   let html;
   try { html = await loadPage(nome); } catch (e) { return card(`<div class="msg">${esc(e.message)}</div><button class="primary" onclick="start()">Riprova</button><button style="width:100%;margin-top:8px" onclick="logout()">Esci</button>`); }
-  if (nome === 'master') localStorage.setItem('av.auth', JSON.stringify({ role: 'admin', h: ADMIN_HASH }));
-  else if ((JSON.parse(localStorage.getItem('av.auth') || 'null') || {}).role === 'admin') localStorage.removeItem('av.auth');
+  // Ogni utente ha il suo archivio nel browser: file e impostazioni salvati con il suo id, nuovo utente = nessun file.
+  const P = 'u:' + me.id + ':';
+  if (nome === 'master') localStorage.setItem(P + 'av.auth', JSON.stringify({ role: 'admin', h: ADMIN_HASH }));
+  else localStorage.removeItem(P + 'av.auth');
+  const pre = '<script>(function(){var P=' + JSON.stringify(P) + ';var o=indexedDB.open.bind(indexedDB);indexedDB.open=function(n,v){return v===undefined?o(P+n):o(P+n,v)};'
+    + 'var S=Storage.prototype,g=S.getItem,s=S.setItem,r=S.removeItem;'
+    + 'S.getItem=function(k){return g.call(this,this===localStorage?P+k:k)};S.setItem=function(k,v){return s.call(this,this===localStorage?P+k:k,v)};S.removeItem=function(k){return r.call(this,this===localStorage?P+k:k)};})()<\/script>';
+  html = html.replace(/<head[^>]*>/i, m => m + pre);
   shown = nome;
   const R = ROLE[nome];
   $('fav').href = R.icon;
@@ -172,7 +178,7 @@ async function openApp(nome) {
   document.title = 'Analisi Produzione · ' + R.label;
 }
 
-async function logout() { await sb.auth.signOut(); localStorage.removeItem('av.auth'); me = prof = shown = null; $('app').src = 'about:blank'; showLogin(); }
+async function logout() { await sb.auth.signOut(); me = prof = shown = null; $('app').src = 'about:blank'; showLogin(); }
 
 async function start() {
   const { data: { session } } = await sb.auth.getSession();
