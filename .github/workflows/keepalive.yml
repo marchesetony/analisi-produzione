@@ -8,4 +8,5 @@ jobs:
   ping:
     runs-on: ubuntu-latest
     steps:
-      - run: curl -fsS "https://vydwfimlnbhzqbtheyrm.supabase.co/rest/v1/app_chiavi?select=nome" -H "apikey: sb_publishable_dOPAI_l3sg9KmzAYaA1FaQ_rw9VvkK-"
+      - run: >-
+          curl -fsS "https://vydwfimlnbhzqbtheyrm.supabase.co/rest/v1/app_chiavi?select=nome" -H "apikey: sb_publishable_dOPAI_l3sg9KmzAYaA1FaQ_rw9VvkK-"
