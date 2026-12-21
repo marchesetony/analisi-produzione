@@ -25,6 +25,9 @@
   .card button.primary { width:100%; margin-top:18px; padding:10px; }
   .msg { min-height:20px; margin-top:12px; font-size:14px; color:var(--rosso); text-align:center; }
   .msg.ok { color:#1a7f37; }
+  .pwbox { position:relative; } .pwbox input { padding-right:44px; }
+  .pwbox .eye { position:absolute; right:4px; top:50%; transform:translateY(-50%); border:0; background:none; padding:4px 8px; font-size:17px; line-height:1; color:var(--muted); }
+  a.link { color:var(--blu); cursor:pointer; text-decoration:none; } a.link:hover { text-decoration:underline; }
   #bar { display:none; height:34px; align-items:center; gap:14px; padding:0 12px; background:#fff; border-bottom:1px solid var(--bordo); font-size:13px; }
   #bar .tag { color:#fff; border-radius:6px; padding:2px 8px; font-weight:700; letter-spacing:.3px; }
   #bar a { color:var(--blu); cursor:pointer; text-decoration:none; } #bar a:hover { text-decoration:underline; }
@@ -73,6 +76,11 @@ const ROLE = { master: { label: 'MASTER', color: '#1f4e9c', icon: 'img/icona-azi
 // Version master online = amministratore del riscontro integrato (stesso hash della versione locale).
 const ADMIN_HASH = '13a17282d18cde2b2627c1ee3362ddb8529cb20ee6b7eba8c48c4a4c8709c0fa';
 
+// Link "password dimenticata": Supabase rimanda qui con #...type=recovery (o #error=... se il link è scaduto)
+const HASH = new URLSearchParams(location.hash.slice(1));
+let RECOVERY = HASH.get('type') === 'recovery';
+const LINK_ERR = HASH.get('error_code') || HASH.get('error') ? 'Il link per reimpostare la password non è valido o è scaduto. Richiedine uno nuovo.' : '';
+if (LINK_ERR) history.replaceState(null, '', location.pathname + location.search);
 const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: true, autoRefreshToken: true } });
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
@@ -80,6 +88,11 @@ let me = null, prof = null, shown = null;
 
 function card(html) { $('app').style.display = 'none'; $('bar').style.display = 'none'; $('screen').style.display = 'flex';
   $('screen').innerHTML = `<div class="card"><img src="img/logo.png" alt="Bpower"><h1>Analisi Produzione</h1>${html}</div>`; }
+// campo password con pulsante 👁 per mostrare/nascondere quello che si digita
+const pwInput = (id, ac) => `<div class="pwbox"><input id="${id}" type="password" autocomplete="${ac}"><button type="button" class="eye" data-for="${id}" title="Mostra password" aria-label="Mostra password">👁</button></div>`;
+document.addEventListener('click', e => { const b = e.target.closest('.eye'); if (!b) return;
+  const i = $(b.dataset.for), show = i.type === 'password'; i.type = show ? 'text' : 'password';
+  b.textContent = show ? '🙈' : '👁'; b.title = b.ariaLabel = show ? 'Nascondi password' : 'Mostra password'; i.focus(); });
 function msg(t, ok) { const m = $('msg'); if (m) { m.textContent = t || ''; m.className = 'msg' + (ok ? ' ok' : ''); } }
 
 async function fn(body) {
@@ -94,9 +107,11 @@ async function fn(body) {
 
 function showLogin(note) {
   card(`<label>Email</label><input id="em" type="email" autocomplete="username">
-    <label>Password</label><input id="pw" type="password" autocomplete="current-password">
+    <label>Password</label>${pwInput('pw', 'current-password')}
     <button class="primary" id="go">Entra</button><div id="msg" class="msg"></div>
-    <p class="muted small" style="text-align:center;margin:14px 0 0">Accesso riservato agli utenti abilitati.<br>Per l'accesso o una nuova password rivolgiti all'amministratore.</p>`);
+    <p class="small" style="text-align:center;margin:10px 0 0"><a class="link" id="forgot">Password dimenticata?</a></p>
+    <p class="muted small" style="text-align:center;margin:14px 0 0">Accesso riservato agli utenti abilitati.<br>Per essere abilitato rivolgiti all'amministratore.</p>`);
+  $('forgot').onclick = () => showForgot($('em').value.trim());
   if (note) msg(note);
   const go = async () => {
     $('go').disabled = true; msg('');
@@ -109,11 +124,31 @@ function showLogin(note) {
   $('em').focus();
 }
 
+function showForgot(email) {
+  card(`<p style="margin:0 0 6px"><b>Password dimenticata</b></p>
+    <p class="muted small" style="margin:0">Scrivi la tua email: ti mandiamo un link per scegliere una nuova password.</p>
+    <label>Email</label><input id="em" type="email" autocomplete="username" value="${esc(email)}">
+    <button class="primary" id="go">Invia il link</button>
+    <button id="back" style="width:100%;margin-top:8px">Torna all'accesso</button>
+    <div id="msg" class="msg"></div>`);
+  $('em').focus(); $('back').onclick = () => showLogin();
+  const go = async () => {
+    const em = $('em').value.trim();
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)) return msg('Scrivi un indirizzo email valido.');
+    $('go').disabled = true; msg('');
+    const { error } = await sb.auth.resetPasswordForEmail(em, { redirectTo: location.origin + location.pathname });
+    if (error) { $('go').disabled = false;
+      return msg(/rate|security purposes|too many/i.test(error.message) ? 'Troppe richieste ravvicinate: riprova tra qualche minuto.' : error.message); }
+    msg('Fatto. Se l\'email è abilitata, tra poco riceverai un messaggio con il link (guarda anche nella posta indesiderata). Il link vale 1 ora.', true);
+  };
+  $('go').onclick = go; $('em').onkeydown = e => { if (e.key === 'Enter') go(); };
+}
+
 function showChangePw(first) {
-  card(`<p style="margin:0 0 6px">${first ? '<b>Primo accesso:</b> scegli una password personale per continuare.' : 'Scegli la nuova password.'}</p>
+  card(`<p style="margin:0 0 6px">${RECOVERY ? '<b>Reimposta la password:</b> scegli la nuova password.' : first ? '<b>Primo accesso:</b> scegli una password personale per continuare.' : 'Scegli la nuova password.'}</p>
     <p class="muted small" style="margin:0">Almeno 8 caratteri.</p>
-    <label>Nuova password</label><input id="p1" type="password" autocomplete="new-password">
-    <label>Ripeti la nuova password</label><input id="p2" type="password" autocomplete="new-password">
+    <label>Nuova password</label>${pwInput('p1', 'new-password')}
+    <label>Ripeti la nuova password</label>${pwInput('p2', 'new-password')}
     <button class="primary" id="go">Salva password</button>
     ${first ? '' : '<button id="back" style="width:100%;margin-top:8px">Annulla</button>'}
     <div id="msg" class="msg"></div>`);
@@ -126,7 +161,8 @@ function showChangePw(first) {
     $('go').disabled = true;
     try { await fn({ azione: 'cambia_password', password: a });
       await sb.auth.signInWithPassword({ email: me.email, password: a });
-      prof.cambio_password = false; msg('Password salvata.', true); setTimeout(() => openApp(shown || prof.ruolo), 600);
+      prof.cambio_password = false; if (RECOVERY) { RECOVERY = false; history.replaceState(null, '', location.pathname + location.search); }
+      msg('Password salvata.', true); setTimeout(() => openApp(shown || prof.ruolo), 600);
     } catch (e) { msg(e.message); $('go').disabled = false; }
   };
 }
@@ -213,14 +249,14 @@ async function logout() { await sb.auth.signOut(); me = prof = shown = null; $('
 
 async function start() {
   const { data: { session } } = await sb.auth.getSession();
-  if (!session) return showLogin();
+  if (!session) return showLogin(LINK_ERR);
   me = session.user;
   const { data, error } = await sb.from('utenti').select('*').eq('id', me.id).maybeSingle();
   if (error) return card(`<div class="msg">${esc(error.message)}</div><button class="primary" onclick="start()">Riprova</button>`);
   if (!data || !data.attivo) { await sb.auth.signOut(); return showLogin('Questa email non è abilitata. Rivolgiti all\'amministratore.'); }
   prof = data;
   sb.rpc('segna_accesso');
-  if (prof.cambio_password) return showChangePw(true);
+  if (prof.cambio_password || RECOVERY) return showChangePw(true);
   openApp(prof.ruolo);
 }
 
@@ -282,7 +318,8 @@ $('barPw').onclick = () => showChangePw(false);
 $('barGuide').onclick = () => openGuide();
 $('barUsers').onclick = () => openUsers();
 $('barSwitch').onclick = () => openApp(shown === 'master' ? 'agenti' : 'master');
-sb.auth.onAuthStateChange(ev => { if (ev === 'SIGNED_OUT' && me) { me = prof = null; showLogin(); } });
+sb.auth.onAuthStateChange(ev => { if (ev === 'SIGNED_OUT' && me) { me = prof = null; showLogin(); }
+  if (ev === 'PASSWORD_RECOVERY' && !RECOVERY) { RECOVERY = true; setTimeout(start, 0); } });
 start();
 </script>
 </body>
