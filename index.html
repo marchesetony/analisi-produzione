@@ -194,7 +194,7 @@ async function decryptFile(url, k) {
   catch { throw new Error('Il file pubblicato non corrisponde alla versione attesa: ricarica la pagina tra qualche minuto.'); }
   return new Response(new Blob([gz]).stream().pipeThrough(new DecompressionStream('gzip'))).blob();
 }
-const GUIDE_V = '20261223r';
+const GUIDE_V = '20261223s';
 async function openGuide() {
   let ov = document.createElement('div'); ov.className = 'ov'; ov.style.padding = '16px'; document.body.appendChild(ov);
   ov.innerHTML = '<div class="panel" style="max-width:1100px;height:calc(100vh - 32px);display:flex;flex-direction:column"><div style="display:flex;align-items:center;gap:10px;margin-bottom:10px"><h2 style="flex:1">Istruzioni · versione ' + ROLE[shown].label + '</h2><a id="gDl" class="small" style="display:none">Scarica PDF</a><button id="gClose">Chiudi</button></div><div id="gBody" style="flex:1"><div class="spinner" style="margin-top:40px"></div></div></div>';
