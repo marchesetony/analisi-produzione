@@ -82,6 +82,12 @@ let RECOVERY = HASH.get('type') === 'recovery';
 const LINK_ERR = HASH.get('error_code') || HASH.get('error') ? 'Il link per reimpostare la password non è valido o è scaduto. Richiedine uno nuovo.' : '';
 if (LINK_ERR) history.replaceState(null, '', location.pathname + location.search);
 const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: true, autoRefreshToken: true } });
+// bridge for the app (same origin iframe): positions regularized by the master, saved online (RLS: master only)
+window.BPW_REG = {
+  list: async () => { const { data, error } = await sb.from('regolarizzazioni').select('chiave'); if (error) throw error; return data.map(r => r.chiave); },
+  add: async k => { const { error } = await sb.from('regolarizzazioni').upsert({ chiave: k }, { onConflict: 'chiave', ignoreDuplicates: true }); if (error) throw error; },
+  del: async k => { const { error } = await sb.from('regolarizzazioni').delete().eq('chiave', k); if (error) throw error; }
+};
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
 let me = null, prof = null, shown = null;
